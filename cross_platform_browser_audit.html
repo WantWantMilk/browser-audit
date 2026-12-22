@@ -1,0 +1,1275 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>全平台浏览器能力与权限审计</title>
+<style>
+:root{color-scheme:dark;--bg:#0a101b;--panel:#141f2e;--panel2:#0d1725;--line:#2a3b50;--muted:#a6b6ca;--text:#edf4ff;--blue:#38bdf8;--green:#86efac;--yellow:#fcd34d;--red:#fca5a5}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#17283e 0,#0a101b 62%);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:20px 14px calc(34px + env(safe-area-inset-bottom))}
+main{max-width:1050px;margin:auto}
+h1{font-size:25px;line-height:1.25;margin:8px 0}h2{font-size:18px;margin:0 0 12px}h3{font-size:15px;margin:16px 0 7px}
+p{margin:7px 0}.muted{color:var(--muted)}.small{font-size:12px;color:var(--muted)}
+.notice{background:#2e2717;border:1px solid #715c2d;color:#ffebba;border-radius:14px;padding:13px;margin:15px 0}
+.privacy{background:#132a25;border:1px solid #285747;color:#d4f9e6;border-radius:14px;padding:13px;margin:12px 0}
+.card{background:rgba(20,31,46,.96);border:1px solid var(--line);border-radius:16px;padding:16px;margin:13px 0;box-shadow:0 8px 22px #0002}
+.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.row>*{max-width:100%}
+button,.file-btn{appearance:none;border:1px solid #46627f;background:#203851;color:#f1f7ff;border-radius:10px;padding:10px 13px;font-size:14px;margin:4px 4px 4px 0;cursor:pointer}
+button.primary{background:#075985;border-color:#0e7490}button.warn{background:#493a19;border-color:#76602a}button.danger{background:#48272b;border-color:#714148}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{background:#091321;color:var(--text);border:1px solid #3b5069;border-radius:9px;padding:9px 10px;font-size:14px;max-width:100%}
+input[type=file]{width:100%;margin:7px 0}
+.result{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111d;border:1px solid #26384d;border-radius:10px;padding:12px;color:#d4e3f4;font-size:13px;line-height:1.6;margin-top:9px;min-height:42px}
+.badge{display:inline-block;border-radius:99px;padding:3px 9px;font-size:11px;background:#35465b;color:#e7f0fb;vertical-align:middle}
+.badge.ok{background:#153c2b;color:var(--green)}.badge.warn{background:#493a17;color:var(--yellow)}.badge.bad{background:#482528;color:var(--red)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:13px 0}
+.stat{background:#0b1625;border:1px solid var(--line);padding:11px;border-radius:12px}.stat strong{display:block;font-size:23px}.stat span{font-size:12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.grid>div{background:#0c1725;border:1px solid var(--line);border-radius:11px;padding:10px}
+hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+video{display:block;width:100%;max-height:260px;background:#02060b;border-radius:11px;margin-top:10px}
+canvas{max-width:100%}
+summary{cursor:pointer;font-weight:650;font-size:16px}
+details{border-top:1px solid var(--line);padding:12px 0}
+details:first-of-type{border-top:0}
+a{color:#7dd3fc}
+footer{color:var(--muted);font-size:12px;line-height:1.7;margin:20px 3px}
+@media(max-width:560px){h1{font-size:21px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>全平台浏览器能力与权限审计</h1>
+  <p class="muted">面向桌面与移动端的 Chrome、Edge、Firefox、Safari、Opera、Samsung Internet 及其他兼容浏览器。根据当前运行环境动态选择可用 API，并记录实际检测结果。</p>
+</header>
+
+<div class="privacy">
+  <b>本地隐私承诺</b><br>
+  本工具没有统计 SDK、广告代码、第三方脚本或数据上传功能。结果只保存在当前页面内存中，除非你主动导出报告。所有敏感测试都必须由你点击按钮启动；设备选择器只会返回你主动选中的设备。
+</div>
+<div class="notice">
+  <b>重要边界：</b>网页权限不等于系统管理员权限。浏览器不能读取短信、通话记录、其他 App 私有数据、系统密码、完整通讯录数据库、Face ID/Touch ID 生物模板、完整 Wi-Fi 密码或未经选择的文件。浏览器还可能主动减少硬件与身份信息以降低设备指纹识别风险。
+</div>
+
+<section class="card">
+  <h2>检测总览</h2>
+  <div class="stats">
+    <div class="stat"><strong id="countDone">0</strong><span>已完成检测</span></div>
+    <div class="stat"><strong id="countGranted">0</strong><span>已取得数据 / 授权</span></div>
+    <div class="stat"><strong id="countLimited">0</strong><span>部分可用 / 需进一步操作</span></div>
+    <div class="stat"><strong id="countBlocked">0</strong><span>拒绝 / 不支持 / 失败</span></div>
+  </div>
+  <div id="summary" class="result">尚未运行检测。建议先运行基础检测，再逐项测试需要授权的功能。</div>
+  <div class="row">
+    <button class="primary" onclick="runBasic()">运行基础检测</button>
+    <button onclick="queryAllPermissions()">查询权限状态</button>
+    <button onclick="exportReport()">导出完整报告</button>
+    <button class="danger" onclick="clearReport()">清空报告</button>
+  </div>
+  <p class="small">“支持接口”不代表已经获得授权；“权限状态无法查询”也不代表用户拒绝。请以各项实际调用结果为准。</p>
+</section>
+
+<section class="card">
+  <h2>一、浏览器与系统识别</h2>
+  <div class="row">
+    <button class="primary" onclick="testEnvironment()">检测浏览器与系统</button>
+    <button onclick="testClientHints()">读取详细 User-Agent Client Hints</button>
+  </div>
+  <div id="environment" class="result">尚未检测</div>
+  <div id="clientHints" class="result">详细客户端提示信息尚未读取</div>
+</section>
+
+<section class="card">
+  <h2>二、设备、显示与输入信息</h2>
+  <div class="row">
+    <button class="primary" onclick="testDevice()">检测设备与硬件</button>
+    <button onclick="testScreen()">检测屏幕与显示特性</button>
+    <button onclick="testInputPrefs()">检测触控与显示偏好</button>
+    <button onclick="testPerformance()">检测当前页面性能计时</button>
+  </div>
+  <div id="device" class="result">尚未检测</div>
+  <div id="screen" class="result">尚未检测</div>
+  <div id="inputPrefs" class="result">尚未检测</div>
+  <div id="performance" class="result">尚未检测</div>
+</section>
+
+<section class="card">
+  <h2>三、地理位置</h2>
+  <p class="muted">请求一次高精度定位；浏览器可能结合 GPS、Wi-Fi、蜂窝网络等来源计算位置。</p>
+  <button class="primary" onclick="testGeolocation()">请求定位权限</button>
+  <div id="geolocation" class="result">尚未请求</div>
+</section>
+
+<section class="card">
+  <h2>四、摄像头、麦克风与音频设备</h2>
+  <p class="muted">摄像头会显示本地预览；麦克风只进行实时输入电平检测，不录音、不上传。设备列表通常会在授权后提供更多标签。</p>
+  <div class="row">
+    <button class="primary" onclick="testMedia('video','user')">请求前置摄像头</button>
+    <button class="primary" onclick="testMedia('video','environment')">请求后置摄像头</button>
+    <button class="primary" onclick="testMedia('audio')">请求麦克风</button>
+    <button onclick="enumerateMedia()">枚举媒体设备</button>
+    <button class="danger" onclick="stopAllMedia()">停止媒体访问</button>
+  </div>
+  <video id="mediaPreview" autoplay playsinline muted></video>
+  <div id="media" class="result">尚未请求</div>
+  <div id="mediaDevices" class="result">尚未枚举设备</div>
+</section>
+
+<section class="card">
+  <h2>五、屏幕共享与屏幕录制能力</h2>
+  <p class="muted">点击后由浏览器弹出屏幕、窗口或标签页选择器。选中后仅本地预览，可随时停止。</p>
+  <button class="primary" onclick="testDisplayCapture()">请求屏幕共享</button>
+  <button class="danger" onclick="stopDisplayCapture()">停止屏幕共享</button>
+  <video id="displayPreview" autoplay playsinline muted></video>
+  <div id="displayCapture" class="result">尚未请求</div>
+</section>
+
+<section class="card">
+  <h2>六、运动、方向与环境传感器</h2>
+  <p class="muted">同时适配 iOS 传统 DeviceMotion/DeviceOrientation 授权方式与 Generic Sensor API。只在你点击后启动。</p>
+  <div class="row">
+    <button class="primary" onclick="testMotionEvents()">测试运动 / 方向事件</button>
+    <button onclick="startGenericSensors()">启动 Generic Sensors</button>
+    <button class="danger" onclick="stopSensors()">停止传感器监听</button>
+  </div>
+  <div id="sensors" class="result">尚未测试</div>
+</section>
+
+<section class="card">
+  <h2>七、通知、推送与后台能力</h2>
+  <p class="muted">通知仅尝试发送一条本地测试通知。Push API 只检测能力，不创建订阅，也不会向任何服务器登记设备。</p>
+  <div class="row">
+    <button class="primary" onclick="testNotifications()">请求通知权限</button>
+    <button onclick="testBackground()">检测 Service Worker / Push / 后台 API</button>
+    <button onclick="testWakeLock()">请求屏幕保持常亮</button>
+    <button onclick="releaseWakeLock()">释放屏幕唤醒锁</button>
+  </div>
+  <div id="notifications" class="result">尚未检测</div>
+  <div id="background" class="result">尚未检测</div>
+  <div id="wakeLock" class="result">尚未请求</div>
+</section>
+
+<section class="card">
+  <h2>八、剪贴板与系统分享</h2>
+  <p class="muted">剪贴板读取可能弹出授权或仅允许粘贴按钮触发。读取结果会在页面显示，请勿复制密码、验证码或其他敏感信息进行测试。</p>
+  <div class="row">
+    <button class="primary" onclick="readClipboard()">读取剪贴板文本</button>
+    <button onclick="writeClipboard()">写入一条测试文本</button>
+    <button onclick="testShare()">打开系统分享面板</button>
+  </div>
+  <div id="clipboard" class="result">尚未测试</div>
+  <div id="share" class="result">尚未测试</div>
+</section>
+
+<section class="card">
+  <h2>九、文件、目录与照片选择</h2>
+  <p class="muted">优先调用 File System Access API；不支持时回退到标准 HTML 文件选择器。网页只访问你主动选择的文件。</p>
+  <div class="row">
+    <button class="primary" onclick="openModernFilePicker()">打开现代文件选择器</button>
+    <button onclick="openDirectoryPicker()">选择目录（支持时）</button>
+  </div>
+  <label class="small" for="fallbackFiles">兼容性回退：标准文件选择器</label>
+  <input id="fallbackFiles" type="file" multiple accept="*/*">
+  <div id="files" class="result">尚未选择文件</div>
+</section>
+
+<section class="card">
+  <h2>十、联系人选择器</h2>
+  <p class="muted">只在浏览器支持时调用系统联系人选择器；由你手动选择要分享的联系人和字段，不会读取整个通讯录。</p>
+  <button class="primary" onclick="testContacts()">打开联系人选择器</button>
+  <div id="contacts" class="result">尚未测试</div>
+</section>
+
+<section class="card">
+  <h2>十一、蓝牙与外部设备</h2>
+  <p class="muted">各浏览器支持差异很大。下面的按钮只调用系统设备选择器，不会在后台扫描周围设备。蓝牙接口通常面向 BLE 外设，不等于读取手机所有蓝牙配对记录。</p>
+  <div class="row">
+    <button class="primary" onclick="testBluetooth()">选择蓝牙设备</button>
+    <button onclick="testUSB()">选择 USB 设备</button>
+    <button onclick="testSerial()">选择串口设备</button>
+    <button onclick="testHID()">选择 HID 设备</button>
+    <button onclick="testMIDI()">请求 MIDI 设备访问</button>
+  </div>
+  <p class="small">USB / 串口 / HID 可能要求 USB Vendor ID。可填写十六进制 VID（例如 18d1）；不确定时可留空，页面会使用受限的通用筛选器，不会列出全部设备。</p>
+  <div class="row">
+    <label>USB / Serial / HID VID：<input id="vendorId" type="text" inputmode="text" placeholder="例如 18d1" style="width:115px"></label>
+  </div>
+  <div id="peripherals" class="result">尚未请求</div>
+</section>
+
+<section class="card">
+  <h2>十二、NFC 读卡能力</h2>
+  <p class="muted">如果浏览器支持 Web NFC，可扫描兼容的 NDEF 标签。只读取标签内容，不写入或修改标签。</p>
+  <button class="primary" onclick="testNFC()">开始读取 NFC 标签（最长 15 秒）</button>
+  <div id="nfc" class="result">尚未测试</div>
+</section>
+
+<section class="card">
+  <h2>十三、本地字体与屏幕取色</h2>
+  <p class="muted">本地字体清单可能增加设备可识别性，因此单独放在主动测试中；只显示字体名称，不读取字体文件内容。屏幕取色器只在你选定颜色后返回颜色值。</p>
+  <div class="row">
+    <button class="primary" onclick="testLocalFonts()">请求读取本地字体名称</button>
+    <button onclick="testEyeDropper()">启动屏幕取色器</button>
+  </div>
+  <div id="fonts" class="result">尚未请求</div>
+  <div id="eyedropper" class="result">尚未请求</div>
+</section>
+
+<section class="card">
+  <h2>十四、存储、Cookie 与站点权限</h2>
+  <div class="row">
+    <button class="primary" onclick="testStorage()">检测存储能力与配额</button>
+    <button onclick="testCookies()">检测当前站点 Cookie 可见性</button>
+    <button onclick="requestPersistentStorage()">请求持久化存储</button>
+    <button onclick="queryAllPermissions()">查询权限矩阵</button>
+  </div>
+  <div id="storage" class="result">尚未检测</div>
+  <div id="cookies" class="result">尚未检测</div>
+  <div id="permissionMatrix" class="result">尚未查询</div>
+</section>
+
+<section class="card">
+  <h2>十五、网络与连接信息</h2>
+  <button class="primary" onclick="testNetwork()">检测网络状态</button>
+  <div id="network" class="result">尚未检测</div>
+</section>
+
+<section class="card">
+  <h2>十六、GPU、图形与媒体解码能力</h2>
+  <p class="muted">GPU 厂商/渲染器信息可能属于高熵设备信息。只在你主动点击后检测，不进行画布指纹打分。</p>
+  <div class="row">
+    <button class="primary" onclick="testGraphics()">检测 WebGL / WebGPU</button>
+    <button onclick="testMediaCapabilities()">检测音视频编解码能力</button>
+    <button onclick="testGamepads()">检测已连接游戏控制器</button>
+  </div>
+  <div id="graphics" class="result">尚未检测</div>
+  <div id="mediaCapabilities" class="result">尚未检测</div>
+  <div id="gamepads" class="result">尚未检测</div>
+</section>
+
+<section class="card">
+  <h2>十七、生物识别登录、支付与高级接口</h2>
+  <p class="muted">只检查可用能力，不发起支付、不创建 Passkey，也不读取生物特征。面容或指纹模板始终由操作系统安全组件保护。</p>
+  <div class="row">
+    <button class="primary" onclick="testWebAuthn()">检测平台认证器（Face ID / Touch ID / Windows Hello 等）</button>
+    <button onclick="testAdvanced()">检测其他高级 Web API</button>
+    <button onclick="testMultipleScreens()">请求多显示器详细信息</button>
+    <button onclick="testBattery()">查询电池状态（若浏览器开放）</button>
+  </div>
+  <div id="webauthn" class="result">尚未检测</div>
+  <div id="advanced" class="result">尚未检测</div>
+</section>
+
+<section class="card">
+  <h2>十八、当前环境的适配说明</h2>
+  <div id="adapter" class="result">运行基础检测后显示适配情况。</div>
+</section>
+
+<section class="card">
+  <h2>导出完整自然语言审计报告</h2>
+  <p class="muted">报告含各项目状态、自然语言解释、浏览器原始返回值、检测时间及 API 适配路径。导出操作仅保存到本机。</p>
+  <div class="row">
+    <button class="primary" onclick="exportReport()">导出 JSON 报告</button>
+    <button onclick="copyReport()">复制报告摘要</button>
+    <button class="danger" onclick="clearReport()">清空所有检测结果</button>
+  </div>
+  <div id="exportStatus" class="result">尚未导出</div>
+</section>
+
+<footer>
+  <b>兼容性说明：</b>浏览器版本、操作系统、权限策略、HTTPS、安全上下文、iframe 的 Permissions-Policy、企业管理策略以及设备硬件都会影响结果。iOS 上不同品牌浏览器的底层 WebKit 环境可能相似，但不保证完全相同。Android、Windows、macOS 和 Linux 也可能因浏览器发行版而有差异。工具以运行时能力探测为准，不把静态浏览器名单当作最终结论。
+  <br><br>
+  <b>隐私说明：</b>部分字段（例如 User-Agent Client Hints 高熵值、本地字体、GPU 渲染器、设备标签）可能增加设备可识别性。请只在自己的设备上测试，并谨慎分享导出的报告。
+</footer>
+</main>
+
+<script>
+"use strict";
+const REPORT = {};
+const ACTIVE_STREAMS = [];
+let displayStream = null;
+let wakeSentinel = null;
+let sensorInstances = [];
+let nfcAbort = null;
+const $ = id => document.getElementById(id);
+const now = () => new Date().toISOString();
+const fmt = v => v === null || v === undefined || v === "" ? "浏览器未提供 / 无法获取" : String(v);
+const json = v => { try { return JSON.stringify(v, null, 2); } catch (_) { return String(v); } };
+
+function setResult(id, title, status, lines, raw = null, adapter = "标准 API / 运行时特性检测") {
+  const item = { title, status, timestamp: now(), adapter, lines, raw };
+  REPORT[id] = item;
+  $(id).textContent = `${title}：【${status}】\n${lines.join("\n")}`;
+  refreshSummary();
+}
+function refreshSummary() {
+  const all = Object.values(REPORT);
+  const granted = all.filter(x => ["已授权","已获取","可用","已连接","已读取"].includes(x.status)).length;
+  const limited = all.filter(x => ["部分可用","需用户选择","仅接口可用","权限无法查询","等待用户操作"].includes(x.status)).length;
+  const blocked = all.filter(x => ["已拒绝","不支持","获取失败","无法获取","已取消"].includes(x.status)).length;
+  $("countDone").textContent = all.length;
+  $("countGranted").textContent = granted;
+  $("countLimited").textContent = limited;
+  $("countBlocked").textContent = blocked;
+  $("summary").textContent = all.length
+    ? `已记录 ${all.length} 个检测项目：${granted} 项已取得数据或权限，${limited} 项部分可用或需要进一步操作，${blocked} 项拒绝、不支持或失败。未列出的功能尚未测试。`
+    : "尚未运行检测。";
+}
+function errText(e) { return `${e?.name || "Error"}：${e?.message || String(e)}`; }
+function isSecure() { return window.isSecureContext === true; }
+
+// Feature detection first; browser naming is descriptive only.
+function browserProfile() {
+  const ua = navigator.userAgent || "";
+  const uaData = navigator.userAgentData;
+  let browser = "未知或经过伪装的浏览器";
+  if (/EdgA?\/|EdgiOS\//.test(ua)) browser = "Microsoft Edge";
+  else if (/OPR\/|Opera/.test(ua)) browser = "Opera";
+  else if (/SamsungBrowser\//.test(ua)) browser = "Samsung Internet";
+  else if (/CriOS\//.test(ua)) browser = "Chrome（iOS 版标识）";
+  else if (/FxiOS\//.test(ua)) browser = "Firefox（iOS 版标识）";
+  else if (/Firefox\//.test(ua)) browser = "Firefox";
+  else if (/Chrome\//.test(ua) && !/Edg|OPR/.test(ua)) browser = "Chrome / Chromium 系";
+  else if (/Safari\//.test(ua)) browser = "Safari 或 WebKit 浏览器";
+  else if (uaData?.brands?.length) browser = uaData.brands.map(x => x.brand).join(" / ") + "（UA Client Hints）";
+  const platform = uaData?.platform || navigator.platform || "未提供";
+  const os = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+    ? "iOS / iPadOS（浏览器标识推测）"
+    : /Android/.test(ua) ? "Android"
+    : /Windows/.test(ua) ? "Windows"
+    : /Mac OS X|Macintosh/.test(ua) ? "macOS"
+    : /Linux/.test(ua) ? "Linux"
+    : "未知 / 无法可靠识别";
+  const isIOSWebKit = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const engine = isIOSWebKit && /AppleWebKit/.test(ua) ? "WebKit（iOS / iPadOS）"
+    : /Gecko\//.test(ua) && /Firefox/.test(ua) ? "Gecko"
+    : /Chrome|Chromium|Edg|OPR/.test(ua) ? "Blink（推测）"
+    : /AppleWebKit/.test(ua) ? "WebKit（推测）"
+    : "无法可靠识别";
+  return { browser, os, engine, ua, platform, uaDataBrands: uaData?.brands || null };
+}
+function adapterDescription() {
+  const p = browserProfile();
+  const notes = [];
+  notes.push(`识别到的浏览器：${p.browser}；操作系统：${p.os}；引擎推测：${p.engine}。`);
+  notes.push(`安全上下文：${isSecure() ? "是" : "否"}。定位、媒体、剪贴板、设备访问等多项 API 需要 HTTPS 或受信任来源。`);
+  notes.push(`语音识别适配：${window.SpeechRecognition ? "标准 SpeechRecognition" : window.webkitSpeechRecognition ? "webkitSpeechRecognition 前缀" : "未提供"}。`);
+  notes.push(`音频上下文适配：${window.AudioContext ? "标准 AudioContext" : window.webkitAudioContext ? "webkitAudioContext 前缀" : "未提供"}。`);
+  const motionType = typeof window.DeviceMotionEvent !== "undefined";
+  const motionPermission = motionType && typeof window.DeviceMotionEvent.requestPermission === "function";
+  notes.push(`动作传感器适配：${motionPermission ? "iOS 风格 requestPermission() 路径" : motionType ? "传统事件路径（无显式 requestPermission 方法）" : "传统事件 API 未提供"}；Generic Sensor：${typeof window.Accelerometer !== "undefined" ? "可探测到构造器" : "未提供"}。`);
+  notes.push(`文件选择适配：${typeof window.showOpenFilePicker === "function" ? "File System Access API + 标准 input 回退" : "标准 input[type=file] 回退"}。`);
+  notes.push(`权限查询适配：${navigator.permissions?.query ? "Permissions API 可用；逐项查询，不支持的 descriptor 单独标记" : "Permissions API 不可用；使用各功能自身的授权结果"}。`);
+  notes.push("说明：浏览器识别仅供说明。实际功能以 API 特性检测与调用结果为准；UA 字符串可能被缩减、伪装或覆盖。");
+  return notes;
+}
+
+function testEnvironment() {
+  const p = browserProfile();
+  const n = navigator;
+  const lines = [
+    `浏览器：${p.browser}`,
+    `操作系统：${p.os}`,
+    `渲染引擎推测：${p.engine}`,
+    `navigator.platform：${fmt(n.platform)}`,
+    `厂商 vendor：${fmt(n.vendor)}`,
+    `语言：${fmt(n.language)}；首选语言：${(n.languages || []).join("、")}`,
+    `时区：${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
+    `本地时间：${new Date().toLocaleString()}`,
+    `在线状态：${n.onLine ? "浏览器报告在线" : "浏览器报告离线"}`,
+    `安全上下文：${isSecure() ? "是" : "否"}`,
+    `Cookie API：${n.cookieEnabled ? "启用" : "未启用"}`,
+    `Do Not Track：${fmt(n.doNotTrack)}`,
+    `Global Privacy Control：${fmt(n.globalPrivacyControl)}`,
+    `PDF 查看器标志：${fmt(n.pdfViewerEnabled)}`,
+    `WebDriver 自动化标志：${fmt(n.webdriver)}`,
+    `User-Agent：${p.ua}`
+  ];
+  setResult("environment","浏览器与系统识别","已获取",lines,p,"UA 识别 + navigator 属性；UA-CH 可用时另行读取");
+  setResult("adapter","当前环境适配说明","已获取",adapterDescription(),p);
+}
+async function testClientHints() {
+  const uad = navigator.userAgentData;
+  if (!uad) return setResult("clientHints","User-Agent Client Hints","不支持",["当前浏览器未提供 navigator.userAgentData。","这在 Safari、Firefox 或部分浏览器配置中属于正常情况。"]);
+  const lines = [`低熵品牌列表：${json(uad.brands)}`,`移动设备标志：${fmt(uad.mobile)}`,`平台：${fmt(uad.platform)}`];
+  let high = null;
+  try {
+    if (uad.getHighEntropyValues) {
+      high = await uad.getHighEntropyValues(["architecture","bitness","model","platformVersion","fullVersionList","uaFullVersion","wow64"]);
+      lines.push("主动请求的高熵字段："+json(high));
+      lines.push("说明：浏览器可能忽略部分字段或返回空值；这些字段可能增加设备可识别性。");
+    }
+    setResult("clientHints","User-Agent Client Hints","已获取",lines,{brands:uad.brands,mobile:uad.mobile,platform:uad.platform,highEntropy:high});
+  } catch(e) { setResult("clientHints","User-Agent Client Hints","部分可用",[...lines,errText(e)],{highEntropyError:errText(e)}); }
+}
+function testDevice() {
+  const n=navigator, ua=n.userAgent||"", p=browserProfile();
+  const plugins = Array.from(n.plugins || []).map(x=>({name:x.name,filename:x.filename,description:x.description}));
+  const lines=[
+    `硬件并发逻辑线程数：${fmt(n.hardwareConcurrency)}（浏览器可主动降低该值）`,
+    `设备内存估算：${n.deviceMemory ? n.deviceMemory+" GB（近似值）" : "浏览器未提供"}`,
+    `最大触控点：${fmt(n.maxTouchPoints)}`,
+    `设备类别推测：${/iPhone/.test(ua)?"iPhone":/iPad/.test(ua)?"iPad":/Android/.test(ua)?"Android 设备":/Windows/.test(ua)?"Windows 设备":/Mac/.test(ua)?"Mac":"无法判断"}`,
+    `屏幕 CSS 尺寸：${screen.width} × ${screen.height}`,
+    `设备像素比：${devicePixelRatio}`,
+    `页面可见状态：${document.visibilityState}`,
+    `插件数量：${plugins.length}`,
+    `插件名称：${plugins.length?plugins.map(x=>x.name).join("、"):"未公开 / 无插件信息"}`,
+    `PDF 查看器：${fmt(n.pdfViewerEnabled)}`,
+    `WebGPU 入口：${!!n.gpu ? "存在" : "不存在"}`,
+    `WebGL：${!!document.createElement("canvas").getContext("webgl") ? "可创建上下文" : "不可用 / 被禁用"}`,
+    `平台标识：${p.platform}`,
+    "设备内存和 CPU 数值是浏览器暴露的近似 / 可调整信息，不应视为精确硬件规格。"
+  ];
+  setResult("device","设备与硬件信息","已获取",lines,{hardwareConcurrency:n.hardwareConcurrency,deviceMemory:n.deviceMemory,maxTouchPoints:n.maxTouchPoints,plugins});
+}
+function testScreen() {
+  const s=screen, o=s.orientation;
+  const lines=[
+    `屏幕尺寸（CSS 像素）：${s.width} × ${s.height}`,
+    `可用屏幕区域：${s.availWidth} × ${s.availHeight}`,
+    `窗口外部尺寸：${outerWidth} × ${outerHeight}`,
+    `视口尺寸：${innerWidth} × ${innerHeight}`,
+    `设备像素比：${devicePixelRatio}`,
+    `面板像素估算：${Math.round(s.width*devicePixelRatio)} × ${Math.round(s.height*devicePixelRatio)}（非保证原生面板分辨率）`,
+    `色深：${s.colorDepth} bit；像素深度：${s.pixelDepth} bit`,
+    `方向：${fmt(o?.type)}；角度：${fmt(o?.angle)}`,
+    `HDR CSS 支持：${CSS.supports?.("(dynamic-range: high)") ? "支持 dynamic-range: high 查询" : "未报告支持"}`,
+    `Display-P3 色域查询：${matchMedia("(color-gamut: p3)").matches ? "匹配 P3" : "不匹配 / 未报告"}`,
+    `宽色域 Rec.2020 查询：${matchMedia("(color-gamut: rec2020)").matches ? "匹配 Rec.2020" : "不匹配 / 未报告"}`
+  ];
+  setResult("screen","屏幕与显示信息","已获取",lines,{width:s.width,height:s.height,availWidth:s.availWidth,availHeight:s.availHeight,devicePixelRatio,colorDepth:s.colorDepth,pixelDepth:s.pixelDepth,orientation:o?.type,angle:o?.angle});
+}
+function testInputPrefs() {
+  const queries=["(pointer: coarse)","(pointer: fine)","(hover: hover)","(any-pointer: coarse)","(any-pointer: fine)","(prefers-color-scheme: dark)","(prefers-reduced-motion: reduce)","(prefers-contrast: more)","(forced-colors: active)","(inverted-colors: inverted)"];
+  const prefs=Object.fromEntries(queries.map(q=>[q,matchMedia(q).matches]));
+  const lines=queries.map(q=>`${q}：${prefs[q]?"匹配":"不匹配"}`);
+  lines.push(`最大触控点：${fmt(navigator.maxTouchPoints)}`);
+  lines.push(`触摸事件：${"ontouchstart" in window ? "存在" : "未检测到"}`);
+  setResult("inputPrefs","触控与显示偏好","已获取",lines,prefs);
+}
+function testPerformance() {
+  const nav=performance.getEntriesByType("navigation")[0];
+  if(!nav) return setResult("performance","页面性能计时","部分可用",["Navigation Timing 条目尚不可用。"]);
+  const t={type:nav.type,redirect:nav.redirectCount,dns:nav.domainLookupEnd-nav.domainLookupStart,tcp:nav.connectEnd-nav.connectStart,request:nav.responseStart-nav.requestStart,response:nav.responseEnd-nav.responseStart,domInteractive:nav.domInteractive,domComplete:nav.domComplete,loadEvent:nav.loadEventEnd};
+  setResult("performance","页面性能计时","已获取",[
+    `导航类型：${nav.type}`,
+    `重定向次数：${nav.redirectCount}`,
+    `DNS 查询耗时：${Math.round(t.dns)} ms`,
+    `连接建立耗时：${Math.round(t.tcp)} ms`,
+    `请求等待耗时：${Math.round(t.request)} ms`,
+    `响应下载耗时：${Math.round(t.response)} ms`,
+    `DOM 完成交互时间：${Math.round(t.domInteractive)} ms`,
+    `DOM 完成时间：${Math.round(t.domComplete)} ms`,
+    "这些是当前网页导航的性能计时，不代表完整网络链路带宽。"
+  ],t);
+}
+
+// Permissions API: query each descriptor independently; unsupported names are not "denied".
+const PERMISSION_NAMES=[
+  ["geolocation","位置"],["camera","摄像头"],["microphone","麦克风"],
+  ["notifications","通知"],["clipboard-read","剪贴板读取"],["clipboard-write","剪贴板写入"],
+  ["midi","MIDI"],["push","推送"],["persistent-storage","持久化存储"],
+  ["accelerometer","加速度计"],["gyroscope","陀螺仪"],["magnetometer","磁力计"],
+  ["ambient-light-sensor","环境光传感器"],["screen-wake-lock","屏幕唤醒锁"],
+  ["bluetooth","蓝牙"],["local-fonts","本地字体"],["display-capture","屏幕捕获"],
+  ["nfc","NFC"],["idle-detection","用户空闲状态"],["window-management","多屏窗口管理"]
+];
+async function queryAllPermissions() {
+  const lines=[], raw={};
+  if(!navigator.permissions?.query) {
+    return setResult("permissionMatrix","权限状态矩阵","不支持",["当前浏览器未提供 Permissions API。","可以通过各功能自身的请求结果判断实际授权状态。"]);
+  }
+  for(const [name,label] of PERMISSION_NAMES) {
+    try {
+      const p=await navigator.permissions.query({name});
+      raw[name]=p.state;
+      const cn={granted:"已授权",denied:"已拒绝",prompt:"尚未询问"}[p.state]||p.state;
+      lines.push(`${label}（${name}）：${cn}`);
+    } catch(e) {
+      raw[name]="unsupported-or-not-queryable";
+      lines.push(`${label}（${name}）：当前浏览器不支持查询该权限名称；不代表已拒绝。`);
+    }
+  }
+  setResult("permissionMatrix","权限状态矩阵","已获取",lines,raw,"Permissions.query()；逐项捕获不支持的权限描述符");
+}
+
+// Geolocation
+function testGeolocation() {
+  if(!navigator.geolocation) return setResult("geolocation","地理位置权限","不支持",["navigator.geolocation 不存在。"]);
+  setResult("geolocation","地理位置权限","等待用户操作",["正在请求一次高精度位置。请在浏览器 / 系统弹窗中选择允许或拒绝。"]);
+  navigator.geolocation.getCurrentPosition(pos=>{
+    const c=pos.coords;
+    setResult("geolocation","地理位置权限","已授权",[
+      "浏览器成功返回当前位置。",
+      `纬度：${c.latitude}°`,
+      `经度：${c.longitude}°`,
+      `精度：约 ${Math.round(c.accuracy)} 米`,
+      `海拔：${fmt(c.altitude)}${c.altitude==null?"":" 米"}`,
+      `海拔精度：${fmt(c.altitudeAccuracy)}${c.altitudeAccuracy==null?"":" 米"}`,
+      `速度：${fmt(c.speed)}${c.speed==null?"":" 米/秒"}`,
+      `方向：${fmt(c.heading)}${c.heading==null?"":"°"}`,
+      `位置时间：${new Date(pos.timestamp).toLocaleString()}`,
+      "浏览器未公开底层定位来源；坐标精度受设备、信号和系统策略影响。"
+    ],{latitude:c.latitude,longitude:c.longitude,accuracy:c.accuracy,altitude:c.altitude,altitudeAccuracy:c.altitudeAccuracy,speed:c.speed,heading:c.heading,timestamp:pos.timestamp});
+  },e=>{
+    const msg={1:"用户拒绝或系统 / 站点策略阻止",2:"位置源暂时无法确定",3:"请求超时"}[e.code]||e.message;
+    setResult("geolocation","地理位置权限",e.code===1?"已拒绝":"获取失败",[msg,errText(e),`错误代码：${e.code}`]);
+  },{enableHighAccuracy:true,timeout:25000,maximumAge:0});
+}
+
+// Media capture adapters
+function getGetUserMedia() {
+  if(navigator.mediaDevices?.getUserMedia) return {fn:navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices),name:"navigator.mediaDevices.getUserMedia"};
+  const legacy=navigator.getUserMedia||navigator.webkitGetUserMedia||navigator.mozGetUserMedia;
+  if(legacy) return {fn:constraints=>new Promise((resolve,reject)=>legacy.call(navigator,constraints,resolve,reject)),name:"厂商前缀 getUserMedia 回退"};
+  return null;
+}
+async function testMedia(kind,facing) {
+  const api=getGetUserMedia();
+  if(!api) return setResult("media","摄像头 / 麦克风","不支持",["当前环境没有可用的 getUserMedia 实现。"]);
+  try {
+    const constraints=kind==="audio"?{audio:true,video:false}:{audio:false,video:{facingMode:{ideal:facing}}};
+    const stream=await api.fn(constraints);
+    ACTIVE_STREAMS.push(stream);
+    if(kind==="video") {
+      $("mediaPreview").srcObject=stream;
+      const track=stream.getVideoTracks()[0], s=track.getSettings();
+      const list=await enumerateMediaRaw();
+      setResult("media","摄像头权限","已授权",[
+        `调用路径：${api.name}`,
+        `请求方向：${facing==="user"?"前置":"后置"}（ideal 提示，不保证设备一定遵从）`,
+        `设备标签：${fmt(track.label)}`,
+        `实际分辨率：${fmt(s.width)} × ${fmt(s.height)}`,
+        `帧率：${fmt(s.frameRate)}`,
+        `实际方向：${fmt(s.facingMode)}`,
+        `媒体轨道状态：${track.readyState}`,
+        `枚举到的设备：${json(list)}`,
+        "摄像头只用于本地预览，没有录制或上传。"
+      ],{label:track.label,settings:s,devices:list},api.name);
+    } else {
+      const track=stream.getAudioTracks()[0];
+      let level="音频电平分析不可用；麦克风授权仍然成功。";
+      try {
+        const C=window.AudioContext||window.webkitAudioContext;
+        if(C) {
+          const ctx=new C(); const src=ctx.createMediaStreamSource(stream); const analyser=ctx.createAnalyser();
+          analyser.fftSize=256; src.connect(analyser);
+          const arr=new Uint8Array(analyser.frequencyBinCount);
+          const draw=()=>{
+            analyser.getByteTimeDomainData(arr);
+            let sum=0; for(const v of arr){const x=(v-128)/128;sum+=x*x;}
+            const rms=Math.sqrt(sum/arr.length);
+            $("media").textContent=`麦克风权限：【已授权】\n调用路径：${api.name}\n实际设备：${track.label||"浏览器隐藏设备名称"}\n音轨状态：${track.readyState}\n实时输入电平：${(rms*100).toFixed(1)}%（仅本地计算）\n未录音、未保存、未上传。点击“停止所有媒体”结束。`;
+            window.__micRAF=requestAnimationFrame(draw);
+          };
+          window.__micCtx=ctx; draw(); level="已开启本地实时音量电平显示。";
+        }
+      } catch(e) { level="音量分析失败："+errText(e); }
+      const list=await enumerateMediaRaw();
+      setResult("media","麦克风权限","已授权",[
+        `调用路径：${api.name}`,
+        `设备标签：${track.label||"浏览器隐藏设备名称"}`,
+        `轨道状态：${track.readyState}`,
+        `轨道启用：${track.enabled?"是":"否"}`,
+        `媒体设备列表：${json(list)}`,
+        level,
+        "麦克风音频不会录制、保存或上传。"
+      ],{label:track.label,enabled:track.enabled,readyState:track.readyState,devices:list},api.name);
+    }
+  } catch(e) {
+    setResult("media","摄像头 / 麦克风",e.name==="NotAllowedError"?"已拒绝":"获取失败",[errText(e),"可能原因包括权限拒绝、HTTPS 要求、设备占用、系统隐私设置或 Permissions-Policy 限制。"],null,api.name);
+  }
+}
+async function enumerateMediaRaw() {
+  if(!navigator.mediaDevices?.enumerateDevices) throw new Error("enumerateDevices 不可用");
+  const ds=await navigator.mediaDevices.enumerateDevices();
+  return ds.map((d,i)=>({序号:i+1,类型:d.kind,标签:d.label||"权限未授予 / 浏览器隐藏名称",deviceIdPresent:!!d.deviceId,groupIdPresent:!!d.groupId}));
+}
+async function enumerateMedia() {
+  try {
+    const ds=await enumerateMediaRaw();
+    setResult("mediaDevices","媒体设备枚举","已获取",[
+      `浏览器返回 ${ds.length} 个媒体设备。`,
+      ...ds.map(d=>`${d.序号}. ${d.类型}；名称：${d.标签}；deviceId：${d.deviceIdPresent?"存在（不展示）":"未公开"}`),
+      "未授权时浏览器可能隐藏设备名称或省略非默认设备。"
+    ],ds);
+  } catch(e) { setResult("mediaDevices","媒体设备枚举","获取失败",[errText(e)]); }
+}
+function stopAllMedia() {
+  ACTIVE_STREAMS.splice(0).forEach(s=>s.getTracks().forEach(t=>t.stop()));
+  if(window.__micRAF) cancelAnimationFrame(window.__micRAF);
+  if(window.__micCtx){window.__micCtx.close().catch(()=>{});window.__micCtx=null;}
+  $("mediaPreview").srcObject=null;
+  setResult("media","摄像头 / 麦克风","已停止",["已停止本页面启动的所有媒体轨道。"]);
+}
+
+// Display capture
+async function testDisplayCapture() {
+  if(!navigator.mediaDevices?.getDisplayMedia) return setResult("displayCapture","屏幕共享","不支持",["当前浏览器未提供 getDisplayMedia。"]);
+  try {
+    displayStream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+    $("displayPreview").srcObject=displayStream;
+    const track=displayStream.getVideoTracks()[0], s=track.getSettings();
+    track.addEventListener("ended",()=>setResult("displayCapture","屏幕共享","已停止",["用户或系统已停止屏幕共享。"]));
+    setResult("displayCapture","屏幕共享","已授权",[
+      "浏览器已返回屏幕捕获媒体流。",
+      `捕获轨道：${track.label||"浏览器未提供标签"}`,
+      `画面尺寸：${fmt(s.width)} × ${fmt(s.height)}`,
+      `帧率：${fmt(s.frameRate)}`,
+      "只在本页预览，未录制、未上传。"
+    ],{label:track.label,settings:s});
+  } catch(e) { setResult("displayCapture","屏幕共享",e.name==="NotAllowedError"?"已拒绝":"获取失败",[errText(e),"部分移动浏览器不支持屏幕共享，或需要顶层页面与用户手势。"]); }
+}
+function stopDisplayCapture() {
+  if(displayStream) displayStream.getTracks().forEach(t=>t.stop());
+  displayStream=null; $("displayPreview").srcObject=null;
+  setResult("displayCapture","屏幕共享","已停止",["屏幕捕获媒体轨道已停止。"]);
+}
+
+// Sensors: iOS DeviceMotion permission adapter + Generic Sensor fallback.
+async function testMotionEvents() {
+  const details=[];
+  try {
+    if(typeof DeviceMotionEvent==="undefined") details.push("DeviceMotionEvent：不支持");
+    else if(typeof DeviceMotionEvent.requestPermission==="function") details.push("DeviceMotionEvent 授权："+await DeviceMotionEvent.requestPermission());
+    else details.push("DeviceMotionEvent：接口存在，无显式 requestPermission 方法。");
+  } catch(e) { details.push("运动权限请求："+errText(e)); }
+  try {
+    if(typeof DeviceOrientationEvent==="undefined") details.push("DeviceOrientationEvent：不支持");
+    else if(typeof DeviceOrientationEvent.requestPermission==="function") details.push("DeviceOrientationEvent 授权："+await DeviceOrientationEvent.requestPermission());
+    else details.push("DeviceOrientationEvent：接口存在，无显式 requestPermission 方法。");
+  } catch(e) { details.push("方向权限请求："+errText(e)); }
+  let got=0;
+  const onMotion=e=>{
+    got++;
+    const c=e.accelerationIncludingGravity||e.acceleration;
+    details.push(`运动事件：x=${fmt(c?.x)}, y=${fmt(c?.y)}, z=${fmt(c?.z)}；旋转=${json(e.rotationRate)}`);
+    setResult("sensors","运动与方向传感器","已获取",details,null,"DeviceMotionEvent / iOS requestPermission adapter");
+    if(got>=3) window.removeEventListener("devicemotion",onMotion);
+  };
+  const onOrientation=e=>{
+    got++;
+    details.push(`方向事件：alpha=${fmt(e.alpha)}°, beta=${fmt(e.beta)}°, gamma=${fmt(e.gamma)}°；absolute=${fmt(e.absolute)}`);
+    setResult("sensors","运动与方向传感器","已获取",details,null,"DeviceOrientationEvent / iOS requestPermission adapter");
+    if(got>=3) window.removeEventListener("deviceorientation",onOrientation);
+  };
+  window.addEventListener("devicemotion",onMotion);
+  window.addEventListener("deviceorientation",onOrientation);
+  sensorInstances.push({stop:()=>{window.removeEventListener("devicemotion",onMotion);window.removeEventListener("deviceorientation",onOrientation);}});
+  setResult("sensors","运动与方向传感器","等待用户操作",[...details,"正在等待传感器事件；移动设备并保持页面前台。若几秒内无事件，可能是系统设置或浏览器限制。"]);
+  setTimeout(()=>{if(got===0)setResult("sensors","运动与方向传感器","无法获取",[...details,"等待后仍未收到运动或方向事件。"]);},6000);
+}
+function startGenericSensors() {
+  const names=["Accelerometer","Gyroscope","Magnetometer","AbsoluteOrientationSensor","RelativeOrientationSensor","AmbientLightSensor"];
+  const rows=[];
+  for(const name of names) {
+    const C=window[name];
+    if(!C){rows.push(`${name}：当前浏览器未提供构造器`);continue;}
+    try {
+      const sensor=new C({frequency:5});
+      sensor.addEventListener("reading",()=>{
+        const data={};
+        ["x","y","z","quaternion","illuminance"].forEach(k=>{if(sensor[k]!==undefined)data[k]=sensor[k];});
+        rows.push(`${name} 读数：${json(data)}`);
+        setResult("sensors","Generic Sensor API","已获取",rows,null,"Generic Sensor API");
+      },{once:true});
+      sensor.addEventListener("error",e=>{rows.push(`${name} 错误：${e.error?.name||"SensorError"}：${e.error?.message||""}`);setResult("sensors","Generic Sensor API","部分可用",rows);});
+      sensor.start(); sensorInstances.push(sensor);
+      rows.push(`${name}：已调用 start()，等待首个读数`);
+    } catch(e) { rows.push(`${name}：启动失败：${errText(e)}`); }
+  }
+  setResult("sensors","Generic Sensor API",rows.some(x=>x.includes("已调用"))?"等待用户操作":"部分可用",rows,null,"Generic Sensor API");
+}
+function stopSensors() {
+  sensorInstances.forEach(s=>{try{if(s.stop)s.stop();}catch(_){}});
+  sensorInstances=[];
+  setResult("sensors","传感器监听","已停止",["本页启动的 Generic Sensor 与传感器事件监听已停止。"]);
+}
+
+// Notifications / push / background
+async function testNotifications() {
+  if(!("Notification" in window)) return setResult("notifications","通知权限","不支持",["当前环境未提供 Notification API。"]);
+  try {
+    const permission=await Notification.requestPermission();
+    const lines=[`Notification.permission：${permission}`];
+    if(permission==="granted") {
+      try { new Notification("浏览器能力测试",{body:"本地通知测试成功。"}); lines.push("已尝试创建一条本地测试通知。"); }
+      catch(e) { lines.push("通知构造失败："+errText(e)); }
+      setResult("notifications","通知权限","已授权",lines,{permission});
+    } else if(permission==="denied") setResult("notifications","通知权限","已拒绝",lines,{permission});
+    else setResult("notifications","通知权限","等待用户操作",lines,{permission});
+  } catch(e) { setResult("notifications","通知权限","获取失败",[errText(e)]); }
+}
+async function testBackground() {
+  const n=navigator;
+  const obj={
+    serviceWorker:!!n.serviceWorker,
+    PushManager:!!window.PushManager,
+    Notification:"Notification" in window,
+    BackgroundSync:!!(window.ServiceWorkerRegistration?.prototype && "sync" in ServiceWorkerRegistration.prototype),
+    PeriodicSync:!!(window.ServiceWorkerRegistration?.prototype && "periodicSync" in ServiceWorkerRegistration.prototype),
+    SharedWorker:!!window.SharedWorker,
+    Worker:!!window.Worker,
+    BroadcastChannel:!!window.BroadcastChannel,
+    BackgroundFetch:!!(window.registration?.backgroundFetch)
+  };
+  const lines=Object.entries(obj).map(([k,v])=>`${k}：${v?"接口存在":"未提供"}`);
+  lines.push("本测试只检测接口，不注册后台任务、不创建推送订阅，也不与推送服务器通信。");
+  setResult("background","后台与推送 API","已获取",lines,obj);
+}
+async function testWakeLock() {
+  if(!navigator.wakeLock?.request) return setResult("wakeLock","屏幕唤醒锁","不支持",["navigator.wakeLock.request 不存在。"]);
+  try {
+    wakeSentinel=await navigator.wakeLock.request("screen");
+    wakeSentinel.addEventListener("release",()=>setResult("wakeLock","屏幕唤醒锁","已释放",["浏览器或系统已释放屏幕唤醒锁。"]));
+    setResult("wakeLock","屏幕唤醒锁","已授权",["屏幕唤醒锁已获得；浏览器页面保持可见时生效。","可点击“释放屏幕唤醒锁”结束。"]);
+  } catch(e) { setResult("wakeLock","屏幕唤醒锁","获取失败",[errText(e),"低电量、页面不可见或系统策略可能阻止唤醒锁。"]); }
+}
+async function releaseWakeLock() {
+  if(wakeSentinel) { await wakeSentinel.release(); wakeSentinel=null; }
+  setResult("wakeLock","屏幕唤醒锁","已释放",["已释放本页申请的屏幕唤醒锁。"]);
+}
+
+// Clipboard and share
+async function readClipboard() {
+  try {
+    if(!navigator.clipboard?.readText) throw new Error("clipboard.readText 不可用；可能需要 HTTPS、浏览器支持或用户手势。");
+    const text=await navigator.clipboard.readText();
+    setResult("clipboard","剪贴板读取","已读取",[text?`读取到 ${text.length} 个字符：`:"剪贴板为空。",text||"（空）"],{text});
+  } catch(e) { setResult("clipboard","剪贴板读取",e.name==="NotAllowedError"?"已拒绝":"获取失败",[errText(e)]); }
+}
+async function writeClipboard() {
+  try {
+    if(!navigator.clipboard?.writeText) throw new Error("clipboard.writeText 不可用。");
+    const text="Browser Capability Audit test — "+new Date().toISOString();
+    await navigator.clipboard.writeText(text);
+    setResult("clipboard","剪贴板写入","已授权",["已将以下测试文本写入系统剪贴板：",text,"这会替换之前的剪贴板内容。"],{writtenText:text});
+  } catch(e) { setResult("clipboard","剪贴板写入","获取失败",[errText(e)]); }
+}
+async function testShare() {
+  if(!navigator.share) return setResult("share","系统分享","不支持",["navigator.share 不存在。"]);
+  try {
+    await navigator.share({title:"浏览器能力审计",text:"我正在进行浏览器能力审计。"});
+    setResult("share","系统分享","已调用",["浏览器已打开系统分享面板；是否发送由你决定。"]);
+  } catch(e) { setResult("share","系统分享",e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+
+// File picker modern + HTML fallback
+async function openModernFilePicker() {
+  if(!window.showOpenFilePicker) {
+    $("fallbackFiles").click();
+    return setResult("files","文件选择","部分可用",["当前浏览器没有 showOpenFilePicker，已尝试打开标准 input[type=file] 回退选择器。"]);
+  }
+  try {
+    const handles=await window.showOpenFilePicker({multiple:true});
+    const details=[];
+    const raw=[];
+    for(const h of handles) {
+      const f=await h.getFile();
+      let permission="浏览器未提供";
+      try { permission=await h.queryPermission({mode:"read"}); } catch(_) {}
+      details.push(`${f.name}；类型：${f.type||"未知"}；大小：${f.size} 字节；读取权限：${permission}`);
+      raw.push({name:f.name,type:f.type,size:f.size,permission,kind:h.kind});
+    }
+    setResult("files","File System Access API","已获取",[
+      `你主动选择了 ${handles.length} 个文件。`,
+      ...details,
+      "网页没有扫描其他文件或目录。"
+    ],raw,"showOpenFilePicker；不支持时回退到 input[type=file]");
+  } catch(e) { setResult("files","File System Access API",e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+async function openDirectoryPicker() {
+  if(!window.showDirectoryPicker) return setResult("files","目录选择","不支持",["当前浏览器未提供 showDirectoryPicker。"]);
+  try {
+    const handle=await window.showDirectoryPicker();
+    let permission="浏览器未提供";
+    try { permission=await handle.queryPermission({mode:"read"}); } catch(_) {}
+    setResult("files","目录选择","已获取",[
+      `已选择目录：${handle.name}`,
+      `读取权限状态：${permission}`,
+      "本工具只显示目录名称，不递归扫描目录内容。"
+    ],{name:handle.name,kind:handle.kind,permission});
+  } catch(e) { setResult("files","目录选择",e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+$("fallbackFiles").addEventListener("change",e=>{
+  const files=[...e.target.files];
+  setResult("files","标准文件选择器",files.length?"已获取":"未选择",[
+    `主动选择的文件数量：${files.length}`,
+    ...files.map((f,i)=>`${i+1}. ${f.name}；类型：${f.type||"未知"}；大小：${f.size} 字节；修改时间：${new Date(f.lastModified).toLocaleString()}`),
+    "网页只取得你主动选择的文件。"
+  ],files.map(f=>({name:f.name,type:f.type,size:f.size,lastModified:f.lastModified})));
+});
+
+// Contact Picker
+async function testContacts() {
+  if(!navigator.contacts?.select) return setResult("contacts","联系人选择器","不支持",["当前浏览器未提供 Contact Picker API。","这不代表网页可以通过其他方式读取整个通讯录。"]);
+  try {
+    const supported=await navigator.contacts.getProperties();
+    const props=supported.filter(x=>["name","email","tel","address","icon"].includes(x));
+    const chosen=await navigator.contacts.select(props,{multiple:true});
+    setResult("contacts","联系人选择器","已授权",[
+      `你主动选择了 ${chosen.length} 位联系人。`,
+      `系统允许字段：${props.join("、")||"无"}`,
+      `返回的选择结果：${json(chosen)}`,
+      "只返回你主动选择的联系人与字段；没有读取整个通讯录。"
+    ],chosen);
+  } catch(e) { setResult("contacts","联系人选择器",e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+
+// Device chooser APIs. Do not scan all devices.
+function parseVID() {
+  const raw=$("vendorId").value.trim().replace(/^0x/i,"");
+  if(!raw) return null;
+  if(!/^[0-9a-f]{1,4}$/i.test(raw)) throw new Error("VID 请填写 1 至 4 位十六进制数字，例如 18d1。");
+  return parseInt(raw,16);
+}
+async function testBluetooth() {
+  if(!navigator.bluetooth?.requestDevice) return setResult("peripherals","蓝牙设备","不支持",["navigator.bluetooth.requestDevice 不存在；当前浏览器或平台不提供 Web Bluetooth。"]);
+  try {
+    const d=await navigator.bluetooth.requestDevice({acceptAllDevices:true});
+    setResult("peripherals","蓝牙设备","已连接",[
+      `你在系统选择器中选择的设备：${d.name||"未提供名称"}`,
+      `设备 ID：${d.id||"浏览器未提供"}`,
+      `已连接 GATT：${d.gatt?.connected?"是":"否"}`,
+      "这不是手机蓝牙配对清单；网页只获准访问你在选择器中选中的 BLE 设备。"
+    ],{name:d.name,id:d.id,connected:d.gatt?.connected});
+  } catch(e) { setResult("peripherals","蓝牙设备",e.name==="NotFoundError"||e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+async function testUSB() {
+  if(!navigator.usb?.requestDevice) return setResult("peripherals","USB 设备","不支持",["WebUSB API 不可用。"]);
+  try {
+    const vid=parseVID();
+    if(vid===null) throw new Error("为了避免无筛选的设备访问，请先填写你希望匹配的 USB Vendor ID（十六进制 VID）。");
+    const d=await navigator.usb.requestDevice({filters:[{vendorId:vid}]});
+    setResult("peripherals","USB 设备","已授权",[
+      `你选择的设备：${d.productName||"未提供产品名称"}`,
+      `制造商：${d.manufacturerName||"未提供"}`,
+      `Vendor ID：0x${d.vendorId.toString(16)}`,
+      `Product ID：0x${d.productId.toString(16)}`,
+      `设备版本：${fmt(d.deviceVersionMajor)}.${fmt(d.deviceVersionMinor)}`,
+      "设备已被用户选择；本工具不自动读取 USB 端点或传输数据。"
+    ],{productName:d.productName,manufacturerName:d.manufacturerName,vendorId:d.vendorId,productId:d.productId});
+  } catch(e) { setResult("peripherals","USB 设备",e.name==="NotFoundError"||e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+async function testSerial() {
+  if(!navigator.serial?.requestPort) return setResult("peripherals","串口设备","不支持",["Web Serial API 不可用。"]);
+  try {
+    const vid=parseVID();
+    if(vid===null) throw new Error("请先填写要匹配的 USB Vendor ID（十六进制 VID）。");
+    const port=await navigator.serial.requestPort({filters:[{usbVendorId:vid}]});
+    const info=port.getInfo();
+    setResult("peripherals","串口设备","已授权",[
+      "你在系统选择器中选择了一个串口设备。",
+      `USB Vendor ID：${info.usbVendorId===undefined?"未提供":"0x"+info.usbVendorId.toString(16)}`,
+      `USB Product ID：${info.usbProductId===undefined?"未提供":"0x"+info.usbProductId.toString(16)}`,
+      "未打开串口、未读取或发送任何数据。"
+    ],info);
+  } catch(e) { setResult("peripherals","串口设备",e.name==="NotFoundError"||e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+async function testHID() {
+  if(!navigator.hid?.requestDevice) return setResult("peripherals","HID 设备","不支持",["WebHID API 不可用。"]);
+  try {
+    const vid=parseVID();
+    if(vid===null) throw new Error("请先填写要匹配的 USB Vendor ID（十六进制 VID）。");
+    const ds=await navigator.hid.requestDevice({filters:[{vendorId:vid}]});
+    setResult("peripherals","HID 设备","已授权",[
+      `你选择了 ${ds.length} 个 HID 设备。`,
+      ...ds.map(d=>`${d.productName||"未命名设备"}；制造商：${d.manufacturerName||"未提供"}；VID=0x${d.vendorId.toString(16)}；PID=0x${d.productId.toString(16)}`),
+      "没有打开设备或读取 HID 报告。"
+    ],ds.map(d=>({productName:d.productName,manufacturerName:d.manufacturerName,vendorId:d.vendorId,productId:d.productId})));
+  } catch(e) { setResult("peripherals","HID 设备",e.name==="NotFoundError"||e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+async function testMIDI() {
+  if(!navigator.requestMIDIAccess) return setResult("peripherals","MIDI 设备","不支持",["navigator.requestMIDIAccess 不存在。"]);
+  try {
+    const a=await navigator.requestMIDIAccess({sysex:false});
+    const inputs=[...a.inputs.values()].map(p=>({name:p.name,manufacturer:p.manufacturer,state:p.state,type:p.type}));
+    const outputs=[...a.outputs.values()].map(p=>({name:p.name,manufacturer:p.manufacturer,state:p.state,type:p.type}));
+    setResult("peripherals","MIDI 设备","已授权",[
+      `MIDI 输入设备：${inputs.length}`,
+      ...inputs.map(x=>`输入：${x.name||"未命名"}；厂商：${x.manufacturer||"未提供"}；状态：${x.state}`),
+      `MIDI 输出设备：${outputs.length}`,
+      ...outputs.map(x=>`输出：${x.name||"未命名"}；厂商：${x.manufacturer||"未提供"}；状态：${x.state}`),
+      `系统独占消息 SysEx：${a.sysexEnabled?"已启用":"未启用（本工具不请求）"}`,
+      "未发送 MIDI 控制信息。"
+    ],{inputs,outputs,sysexEnabled:a.sysexEnabled});
+  } catch(e) { setResult("peripherals","MIDI 设备","获取失败",[errText(e)]); }
+}
+
+// NFC: one timed read, no writes.
+async function testNFC() {
+  if(!("NDEFReader" in window)) return setResult("nfc","NFC 读取","不支持",["当前浏览器未提供 Web NFC / NDEFReader。"]);
+  try {
+    const reader=new NDEFReader();
+    nfcAbort=new AbortController();
+    const rows=[];
+    let nfcTimer=null;
+    reader.addEventListener("reading",event=>{
+      if(nfcTimer) clearTimeout(nfcTimer);
+      const records=[];
+      for(const r of event.message.records) {
+        let value="（非文本或浏览器不支持该解码方式）";
+        try {
+          if(r.recordType==="text") value=new TextDecoder(r.encoding||"utf-8").decode(r.data);
+          else if(r.recordType==="url") value=new TextDecoder().decode(r.data);
+          else value=`数据长度 ${r.data?.byteLength||0} 字节`;
+        } catch(_) {}
+        records.push({recordType:r.recordType,mediaType:r.mediaType,id:r.id,value});
+      }
+      rows.push(`NFC 标签已读取：序列号 ${event.serialNumber||"浏览器未提供"}；记录：${json(records)}`);
+      setResult("nfc","NFC 读取","已读取",rows,{serialNumber:event.serialNumber,records});
+      nfcAbort.abort();
+    },{once:true});
+    reader.addEventListener("readingerror",()=>setResult("nfc","NFC 读取","获取失败",["检测到标签，但读取失败。"]));
+    await reader.scan({signal:nfcAbort.signal});
+    setResult("nfc","NFC 读取","等待用户操作",["扫描已启动。请将兼容的 NDEF 标签靠近设备。","最多等待 15 秒；本工具只读取，不写入标签。"]);
+    nfcTimer=setTimeout(()=>{if(nfcAbort){nfcAbort.abort();setResult("nfc","NFC 读取","已停止",["15 秒测试窗口结束，扫描已停止。"]);}},15000);
+  } catch(e) { setResult("nfc","NFC 读取","获取失败",[errText(e)]); }
+}
+
+// Fonts and eyedropper
+async function testLocalFonts() {
+  if(!window.queryLocalFonts) return setResult("fonts","本地字体访问","不支持",["当前浏览器未提供 queryLocalFonts。"]);
+  try {
+    const fonts=await window.queryLocalFonts();
+    const list=fonts.map(f=>({family:f.family,fullName:f.fullName,postscriptName:f.postscriptName,style:f.style}));
+    setResult("fonts","本地字体访问","已授权",[
+      `浏览器返回 ${fonts.length} 个字体条目。`,
+      "以下最多展示前 100 个名称；不会读取字体文件字节。",
+      ...list.slice(0,100).map((f,i)=>`${i+1}. ${f.family} — ${f.fullName} — ${f.style}`),
+      fonts.length>100?`另有 ${fonts.length-100} 项未展开。`:"",
+      "本地字体列表可能用于设备识别，因此请谨慎分享报告。"
+    ],{count:fonts.length,fonts:list.slice(0,100)});
+  } catch(e) { setResult("fonts","本地字体访问",e.name==="NotAllowedError"?"已拒绝":"获取失败",[errText(e)]); }
+}
+async function testEyeDropper() {
+  if(!window.EyeDropper) return setResult("eyedropper","屏幕取色器","不支持",["当前浏览器未提供 EyeDropper API。"]);
+  try {
+    const result=await new EyeDropper().open();
+    setResult("eyedropper","屏幕取色器","已获取",[ `你选择的屏幕颜色：${result.sRGBHex}` ],result);
+  } catch(e) { setResult("eyedropper","屏幕取色器",e.name==="AbortError"?"已取消":"获取失败",[errText(e)]); }
+}
+
+// Storage, cookies, persistent storage
+async function testStorage() {
+  const n=navigator;
+  const safeAvailable = name => { try { return !!window[name]; } catch (_) { return false; } };
+  const data={
+    localStorage:safeAvailable("localStorage"),
+    sessionStorage:safeAvailable("sessionStorage"),
+    indexedDB:safeAvailable("indexedDB"),
+    cacheStorage:safeAvailable("caches"),
+    serviceWorker:!!n.serviceWorker,
+    storageManager:!!n.storage,
+    estimate:null,
+    persisted:null
+  };
+  const lines=[
+    `LocalStorage：${data.localStorage?"可用":"不可用 / 当前上下文无法访问"}`,
+    `SessionStorage：${data.sessionStorage?"可用":"不可用 / 当前上下文无法访问"}`,
+    `IndexedDB：${data.indexedDB?"可用":"不可用 / 当前上下文无法访问"}`,
+    `CacheStorage：${data.cacheStorage?"可用":"不可用 / 当前上下文无法访问"}`,
+    `Service Worker：${data.serviceWorker?"可用":"不可用"}`
+  ];
+  try {
+    if(n.storage?.estimate) {
+      data.estimate=await n.storage.estimate();
+      lines.push(`存储配额估算：${data.estimate.quota? (data.estimate.quota/1024/1024).toFixed(1)+" MB":"未提供"}`);
+      lines.push(`当前使用量：${data.estimate.usage? (data.estimate.usage/1024/1024).toFixed(1)+" MB":"未提供"}`);
+    } else lines.push("存储配额估算：当前浏览器未提供");
+  } catch(e) { lines.push("存储配额读取失败："+errText(e)); }
+  try {
+    if(n.storage?.persisted) { data.persisted=await n.storage.persisted(); lines.push(`持久化存储状态：${data.persisted?"已持久化":"尚未持久化"}`); }
+  } catch(e) { lines.push("持久化状态查询失败："+errText(e)); }
+  setResult("storage","浏览器存储能力","已获取",lines,data);
+}
+async function requestPersistentStorage() {
+  if(!navigator.storage?.persist) return setResult("storage","持久化存储请求","不支持",["当前浏览器没有 StorageManager.persist()。"]);
+  try {
+    const granted=await navigator.storage.persist();
+    setResult("storage","持久化存储请求",granted?"已授权":"未获批准",[
+      granted?"浏览器批准了持久化存储请求。":"浏览器没有批准持久化存储请求；可能按浏览器策略自动决定。",
+      "持久化存储用于降低浏览器自动清理站点数据的概率，不代表数据永远不会被删除。"
+    ],{granted});
+  } catch(e) { setResult("storage","持久化存储请求","获取失败",[errText(e)]); }
+}
+function testCookies() {
+  const visible=document.cookie;
+  const count=visible?visible.split(";").length:0;
+  setResult("cookies","当前站点 Cookie 可见性","已获取",[
+    `document.cookie 可见 Cookie 数量：${count}`,
+    `可见内容：${visible||"没有可由 JavaScript 读取的 Cookie。"}`,
+    "HttpOnly Cookie 不会显示给 JavaScript；SameSite、Secure、第三方 Cookie 限制也会影响访问。",
+    `Cookie API：${navigator.cookieEnabled?"浏览器报告启用":"浏览器报告禁用"}`
+  ],{visibleCookieCount:count,visibleCookieString:visible,cookieEnabled:navigator.cookieEnabled});
+}
+
+// Network
+function testNetwork() {
+  const c=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
+  const rows=[
+    `在线状态：${navigator.onLine?"在线":"离线"}`,
+    `网络类型：${c?.type||"浏览器未提供"}`,
+    `有效连接类型：${c?.effectiveType||"浏览器未提供"}`,
+    `估算下行速度：${c?.downlink?c.downlink+" Mbps":"浏览器未提供"}`,
+    `估算 RTT：${c?.rtt?c.rtt+" ms":"浏览器未提供"}`,
+    `省流量模式：${c?.saveData===undefined?"浏览器未提供":c.saveData?"已开启":"未开启"}`,
+    `Network Information API：${c?"存在（含前缀适配）":"未提供"}`,
+    "网页不能通过标准 Web API 可靠读取 Wi-Fi 名称、密码、蜂窝号码、SIM 卡号码或完整路由器信息。"
+  ];
+  setResult("network","网络连接信息","已获取",rows,c?{type:c.type,effectiveType:c.effectiveType,downlink:c.downlink,rtt:c.rtt,saveData:c.saveData}:{online:navigator.onLine},"navigator.connection / mozConnection / webkitConnection 前缀适配");
+}
+
+// Graphics & GPU
+async function testGraphics() {
+  const lines=[], raw={};
+  try {
+    const canvas=document.createElement("canvas");
+    const gl=canvas.getContext("webgl2")||canvas.getContext("webgl")||canvas.getContext("experimental-webgl");
+    raw.webgl=!!gl;
+    if(gl) {
+      const ext=gl.getExtension("WEBGL_debug_renderer_info");
+      raw.webglVendor=ext?gl.getParameter(ext.UNMASKED_VENDOR_WEBGL):gl.getParameter(gl.VENDOR);
+      raw.webglRenderer=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
+      raw.webglVersion=gl.getParameter(gl.VERSION);
+      raw.webglShadingLanguage=gl.getParameter(gl.SHADING_LANGUAGE_VERSION);
+      lines.push(`WebGL：可用；版本：${raw.webglVersion}`);
+      lines.push(`WebGL 厂商：${raw.webglVendor}`);
+      lines.push(`WebGL 渲染器：${raw.webglRenderer}`);
+      lines.push(`着色语言：${raw.webglShadingLanguage}`);
+      lines.push(`调试渲染器扩展：${ext?"可用":"未提供（浏览器可能隐藏真实 GPU 信息）"}`);
+    } else lines.push("WebGL：不可用或被系统 / 浏览器策略禁用。");
+  } catch(e) { lines.push("WebGL 检测失败："+errText(e)); }
+  try {
+    if(navigator.gpu) {
+      const adapter=await navigator.gpu.requestAdapter();
+      if(adapter) {
+        const info=adapter.info|| (adapter.requestAdapterInfo?await adapter.requestAdapterInfo():null);
+        raw.webgpu={info,features:[...adapter.features],limits:{maxTextureDimension2D:adapter.limits.maxTextureDimension2D,maxBufferSize:adapter.limits.maxBufferSize}};
+        lines.push("WebGPU：可取得 GPU Adapter。");
+        lines.push("Adapter 信息："+json(info));
+        lines.push("支持功能数量："+adapter.features.size);
+        lines.push("最大 2D 纹理尺寸："+adapter.limits.maxTextureDimension2D);
+        lines.push("最大缓冲区尺寸："+adapter.limits.maxBufferSize);
+      } else lines.push("WebGPU 入口存在，但 requestAdapter() 未返回适配器。");
+    } else lines.push("WebGPU：当前浏览器未提供 navigator.gpu。");
+  } catch(e) { lines.push("WebGPU 检测失败："+errText(e)); }
+  lines.push("GPU 厂商、渲染器和架构信息具有较高设备识别价值；本工具仅在你主动检测时显示，不上传或生成指纹评分。");
+  setResult("graphics","GPU 与图形能力","已获取",lines,raw);
+}
+async function testMediaCapabilities() {
+  if(!navigator.mediaCapabilities?.decodingInfo) return setResult("mediaCapabilities","媒体解码能力","不支持",["navigator.mediaCapabilities.decodingInfo 不可用。"]);
+  const configs=[
+    {name:"H.264 / AVC",config:{type:"file",video:{contentType:'video/mp4; codecs="avc1.42E01E"',width:1920,height:1080,bitrate:5000000,framerate:30}}},
+    {name:"VP9",config:{type:"file",video:{contentType:'video/webm; codecs="vp09.00.10.08"',width:1920,height:1080,bitrate:5000000,framerate:30}}},
+    {name:"AV1",config:{type:"file",video:{contentType:'video/mp4; codecs="av01.0.08M.08"',width:1920,height:1080,bitrate:5000000,framerate:30}}},
+    {name:"AAC",config:{type:"file",audio:{contentType:'audio/mp4; codecs="mp4a.40.2"',channels:"2",bitrate:192000,samplerate:48000}}}
+  ];
+  const rows=[], raw=[];
+  for(const c of configs) {
+    try {
+      const r=await navigator.mediaCapabilities.decodingInfo(c.config);
+      raw.push({name:c.name,...r});
+      rows.push(`${c.name}：${r.supported?"支持":"不支持"}；流畅：${fmt(r.smooth)}；节能：${fmt(r.powerEfficient)}`);
+    } catch(e) { rows.push(`${c.name}：检测失败 ${errText(e)}`); }
+  }
+  setResult("mediaCapabilities","媒体解码能力","已获取",rows,raw);
+}
+function testGamepads() {
+  if(!navigator.getGamepads) return setResult("gamepads","游戏控制器","不支持",["navigator.getGamepads 不存在。"]);
+  const pads=[...navigator.getGamepads()].filter(Boolean).map(p=>({
+    id:p.id,index:p.index,connected:p.connected,mapping:p.mapping,buttons:p.buttons.length,axes:p.axes.length
+  }));
+  setResult("gamepads","游戏控制器",pads.length?"已获取":"部分可用",[
+    `当前可见控制器：${pads.length}`,
+    ...pads.map(p=>`序号 ${p.index}：${p.id||"浏览器未提供名称"}；按键 ${p.buttons}；摇杆轴 ${p.axes}；映射 ${p.mapping}`),
+    pads.length?"只报告浏览器已公开的控制器。":"未检测到已激活控制器；按下控制器按键后可以重新检测。"
+  ],pads);
+}
+
+// WebAuthn + advanced
+async function testWebAuthn() {
+  const P=window.PublicKeyCredential;
+  if(!P) return setResult("webauthn","平台认证器 / Passkey","不支持",["当前浏览器未提供 PublicKeyCredential。"]);
+  const lines=["WebAuthn API：可用。"];
+  const raw={};
+  try {
+    if(P.isUserVerifyingPlatformAuthenticatorAvailable) {
+      raw.platformAuthenticator=await P.isUserVerifyingPlatformAuthenticatorAvailable();
+      lines.push(`平台认证器（如 Face ID、Touch ID、Windows Hello）：${raw.platformAuthenticator?"设备报告可用":"设备未报告可用"}`);
+    } else lines.push("平台认证器检测方法：浏览器未提供。");
+  } catch(e) { lines.push("平台认证器查询失败："+errText(e)); }
+  try {
+    if(P.isConditionalMediationAvailable) {
+      raw.conditionalMediation=await P.isConditionalMediationAvailable();
+      lines.push(`条件式 Passkey UI：${raw.conditionalMediation?"可用":"未报告可用"}`);
+    }
+  } catch(e) { lines.push("条件式 UI 查询失败："+errText(e)); }
+  lines.push("本测试没有创建凭据、验证身份、启动 Face ID 或读取任何生物特征数据。");
+  setResult("webauthn","平台认证器 / Passkey","已获取",lines,raw);
+}
+async function testAdvanced() {
+  const n=navigator, rows=[], raw={};
+  const checks={
+    "SpeechRecognition":!!(window.SpeechRecognition||window.webkitSpeechRecognition),
+    "WebXR":!!n.xr,
+    "Storage Access API":!!document.requestStorageAccess,
+    "Local Font Access":!!window.queryLocalFonts,
+    "EyeDropper":!!window.EyeDropper,
+    "Window Management":!!window.getScreenDetails,
+    "Idle Detection":!!window.IdleDetector,
+    "Compute Pressure":!!window.PressureObserver,
+    "Picture-in-Picture":!!document.pictureInPictureEnabled,
+    "Document Picture-in-Picture":!!window.documentPictureInPicture,
+    "WebCodecs VideoDecoder":!!window.VideoDecoder,
+    "WebCodecs AudioDecoder":!!window.AudioDecoder,
+    "WebAssembly":!!window.WebAssembly,
+    "SharedArrayBuffer":!!window.SharedArrayBuffer,
+    "Web Locks":!!n.locks,
+    "BroadcastChannel":!!window.BroadcastChannel,
+    "WebTransport":!!window.WebTransport,
+    "WebSocket":!!window.WebSocket,
+    "WebRTC":!!window.RTCPeerConnection,
+    "Payment Request":!!window.PaymentRequest,
+    "Credential Management":!!n.credentials,
+    "Device Posture":!!n.devicePosture,
+    "Virtual Keyboard":!!n.virtualKeyboard,
+    "Presentation API":!!n.presentation,
+    "Media Session":!!n.mediaSession
+  };
+  Object.assign(raw,checks);
+  for(const [k,v] of Object.entries(checks)) rows.push(`${k}：${v?"浏览器提供该接口":"未提供"}`);
+  const policy=document.permissionsPolicy||document.featurePolicy;
+  rows.push(`Permissions Policy 查询接口：${policy?"存在":"未提供"}`);
+  if(policy?.allowedFeatures) {
+    try { const f=policy.allowedFeatures(); raw.allowedFeatures=f; rows.push("当前文档允许的策略功能："+f.join("、")); } catch(e) { rows.push("策略列表读取失败："+errText(e)); }
+  }
+  setResult("advanced","其他高级 Web API","已获取",rows,raw);
+}
+
+// Multi-screen API
+async function testMultipleScreens() {
+  if(!window.getScreenDetails) return setResult("advanced","多显示器详细信息","不支持",["window.getScreenDetails 不存在。"]);
+  try {
+    const details=await window.getScreenDetails();
+    const screens=details.screens.map((s,i)=>({index:i+1,width:s.width,height:s.height,availWidth:s.availWidth,availHeight:s.availHeight,devicePixelRatio:s.devicePixelRatio,isPrimary:s.isPrimary,isInternal:s.isInternal,label:s.label}));
+    setResult("advanced","多显示器详细信息","已授权",[
+      `浏览器返回 ${screens.length} 个扩展显示屏。`,
+      ...screens.map(s=>`显示器 ${s.index}：${s.width}×${s.height}；主屏：${s.isPrimary}；内置：${s.isInternal}；标签：${s.label||"未提供"}`),
+      "具体显示器数量与标签受系统和浏览器权限控制。"
+    ],screens);
+  } catch(e) { setResult("advanced","多显示器详细信息","获取失败",[errText(e)]); }
+}
+
+// Battery
+async function testBattery() {
+  if(!navigator.getBattery) return setResult("advanced","电池状态","不支持",["navigator.getBattery 不可用；多数浏览器出于隐私保护不会开放此信息。"]);
+  try {
+    const b=await navigator.getBattery();
+    setResult("advanced","电池状态","已获取",[
+      `电量：${Math.round(b.level*100)}%`,
+      `正在充电：${b.charging?"是":"否"}`,
+      `充满所需秒数：${fmt(b.chargingTime)}`,
+      `耗尽估计秒数：${fmt(b.dischargingTime)}`,
+      "浏览器可能禁用或模糊电池信息。"
+    ],{level:b.level,charging:b.charging,chargingTime:b.chargingTime,dischargingTime:b.dischargingTime});
+  } catch(e) { setResult("advanced","电池状态","获取失败",[errText(e)]); }
+}
+
+async function runBasic() {
+  testEnvironment();
+  testDevice();
+  testScreen();
+  testInputPrefs();
+  testPerformance();
+  testNetwork();
+  testStorage();
+  testCapabilitiesQuick();
+}
+function testCapabilitiesQuick() {
+  const checks={
+    "Geolocation":!!navigator.geolocation,
+    "getUserMedia":!!getGetUserMedia(),
+    "enumerateDevices":!!navigator.mediaDevices?.enumerateDevices,
+    "getDisplayMedia":!!navigator.mediaDevices?.getDisplayMedia,
+    "Permissions API":!!navigator.permissions?.query,
+    "Notifications":"Notification" in window,
+    "Clipboard Read":!!navigator.clipboard?.readText,
+    "Clipboard Write":!!navigator.clipboard?.writeText,
+    "File System Access":!!window.showOpenFilePicker,
+    "Contacts Picker":!!navigator.contacts?.select,
+    "Bluetooth":!!navigator.bluetooth?.requestDevice,
+    "USB":!!navigator.usb?.requestDevice,
+    "Serial":!!navigator.serial?.requestPort,
+    "HID":!!navigator.hid?.requestDevice,
+    "MIDI":!!navigator.requestMIDIAccess,
+    "NFC":!!window.NDEFReader,
+    "WebGPU":!!navigator.gpu,
+    "WebGL":!!document.createElement("canvas").getContext("webgl"),
+    "Wake Lock":!!navigator.wakeLock?.request,
+    "WebAuthn":!!window.PublicKeyCredential,
+    "Battery":!!navigator.getBattery,
+    "Network Information":!!(navigator.connection||navigator.mozConnection||navigator.webkitConnection)
+  };
+  const lines=Object.entries(checks).map(([k,v])=>`${k}：${v?"检测到接口":"未检测到接口"}`);
+  setResult("capabilityQuick","常见 API 能力总览","已获取",lines,checks);
+}
+function testBasicAlias() { testEnvironment(); }
+
+// Export report
+function exportReport() {
+  const payload={
+    title:"Cross-platform Browser Capability & Permission Audit",
+    generatedAt:now(),
+    page:location.href,
+    secureContext:isSecure(),
+    browser:browserProfile(),
+    report:REPORT,
+    privacy:"This report is generated locally. It is not sent to a server by this page."
+  };
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;a.download="cross-platform-browser-audit.json";
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+  $("exportStatus").textContent=`已生成报告下载请求。\n文件名：cross-platform-browser-audit.json\n记录项目：${Object.keys(REPORT).length} 项\n生成时间：${new Date().toLocaleString()}`;
+}
+async function copyReport() {
+  const text=Object.entries(REPORT).map(([id,x])=>`${x.title}：【${x.status}】\n${x.lines.join("\n")}`).join("\n\n");
+  try {
+    if(navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      $("exportStatus").textContent="报告摘要已复制到剪贴板。";
+    } else {
+      $("exportStatus").textContent=text||"暂无报告内容。";
+    }
+  } catch(e) { $("exportStatus").textContent="复制失败："+errText(e)+"\n\n"+text; }
+}
+function clearReport() {
+  ACTIVE_STREAMS.splice(0).forEach(s=>s.getTracks().forEach(t=>t.stop()));
+  if(window.__micRAF) cancelAnimationFrame(window.__micRAF);
+  if(window.__micCtx){window.__micCtx.close().catch(()=>{});window.__micCtx=null;}
+  if(displayStream) displayStream.getTracks().forEach(t=>t.stop());
+  displayStream=null;
+  sensorInstances.forEach(s=>{try{if(s.stop)s.stop();}catch(_){}});
+  sensorInstances=[];
+  if(wakeSentinel){wakeSentinel.release().catch(()=>{});wakeSentinel=null;}
+  if(nfcAbort){try{nfcAbort.abort();}catch(_){} nfcAbort=null;}
+  $("mediaPreview").srcObject=null;
+  $("displayPreview").srcObject=null;
+  Object.keys(REPORT).forEach(k=>delete REPORT[k]);
+  document.querySelectorAll(".result").forEach(el=>el.textContent="尚未检测");
+  $("countDone").textContent="0";$("countGranted").textContent="0";$("countLimited").textContent="0";$("countBlocked").textContent="0";
+  $("summary").textContent="检测结果已清空；已停止本页面启动的媒体与传感器访问。";
+  $("exportStatus").textContent="已清空。";
+}
+
+runBasic();
+</script>
+</body>
+</html>
